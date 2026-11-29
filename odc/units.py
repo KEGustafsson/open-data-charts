@@ -116,9 +116,17 @@ class Digests:
             if box is not None and shom.intersects(box, bbox):
                 yield unit.id
 
-    def add(self, bbox, text):
-        for unit_id in self.units_meeting(bbox):
-            self.parts[unit_id].append(text)
+    def add(self, reach, text):
+        """reach is a bbox, or a geometry a unit's build box must meet: a
+        circle's bbox corners lie outside it."""
+        if not isinstance(reach, ogr.Geometry):
+            for unit_id in self.units_meeting(reach):
+                self.parts[unit_id].append(text)
+            return
+        minx, maxx, miny, maxy = reach.GetEnvelope()
+        for unit_id in self.units_meeting([minx, miny, maxx, maxy]):
+            if reach.Intersects(build_unit.bbox_polygon(*self.boxes[unit_id])):
+                self.parts[unit_id].append(text)
 
     def add_all(self, text):
         for parts in self.parts.values():
@@ -140,12 +148,13 @@ def canonical(value):
 
 
 def add_feature_collection(digests, label, path, grow=None):
+    """grow(feature, bbox), if given, is the area a feature reaches."""
     with open(path, encoding='utf-8') as fh:
         data = json.load(fh)
     for feature in data.get('features') or []:
         if feature.get('geometry'):
             bbox = shom.bbox_of(feature['geometry'])
-            digests.add(grow(bbox) if grow else bbox, f'{label} {canonical(feature)}')
+            digests.add(grow(feature, bbox) if grow else bbox, f'{label} {canonical(feature)}')
 
 
 def add_geojsonseq(digests, label, path, grow=None):
@@ -172,8 +181,8 @@ def wfs_aid_window(with_human_activities):
     """How far beyond the build box a Shom aid counts: a mile for the OSM
     aids in the box, and as far again as the OSM marks EMODnet gives way to."""
     if with_human_activities:
-        return lambda bbox: seamarks.aid_window(human_activities.give_way_window(bbox))
-    return seamarks.aid_window
+        return lambda _, bbox: seamarks.aid_window(human_activities.give_way_window(bbox))
+    return lambda _, bbox: seamarks.aid_window(bbox)
 
 
 def add_aca(digests, paths):
@@ -271,7 +280,8 @@ def unit_versions(units, inputs, mirror_index, builder, attribution_text):
         aids = with_seamarks and build_unit.wfs_layer_class(build_unit.wfs_layer(path)) in seamarks.AID_CLASSES
         add_feature_collection(digests, 'wfs ' + os.path.basename(path), path, aid_window if aids else None)
     for path in human_activities.layer_files(os.path.join(inputs, 'human-activities')):
-        add_feature_collection(digests, 'human-activities ' + os.path.basename(path), path)
+        grow = human_activities.grown_for(path)
+        add_feature_collection(digests, 'human-activities ' + os.path.basename(path), path, grow)
     for path in sorted(glob.glob(os.path.join(inputs, 'nc', '*.geojson'))):
         add_feature_collection(digests, 'nc ' + os.path.basename(path), path)
     for path in chart.chart_files(os.path.join(inputs, 'chart')):

@@ -17,6 +17,7 @@ import glob
 import json
 import math
 import os
+import re
 import urllib.parse
 
 from osgeo import ogr
@@ -113,6 +114,20 @@ GIVE_WAY = {
     'finfish': (('MARCUL',), SAME_FARM_M),
     'shellfish': (('MARCUL',), SAME_FARM_M),
 }
+# UK, Norwegian, Dutch and Danish law each put a 500 m safety zone round an
+# offshore installation that stands above the water, entry prohibited to
+# ships not serving it. EMODnet gives the installation, not the zone, so
+# the zone is drawn from its position, as charts show it.
+SAFETY_ZONE_M = 500.0
+SAFETY_ZONE_VERTICES = 36
+CATREA_SAFETY_ZONE = 1
+RESTRN_ENTRY_PROHIBITED = 7
+NO_SURFACE_STRUCTURE = {'Subsea steel', 'BUOY', 'MONITOR BUOY'}
+# OTHER SURFACE holds jackets and mooring buoys alike; only the name or the
+# function tells a buoy.
+BUOY_WORD = re.compile(r'\bBUOY\b', re.IGNORECASE)
+SAFETY_ZONE_IDENT = ' safety zone'
+SAFETY_ZONE_INFORM = '500 m safety zone drawn round the installation; not from a chart'
 
 
 def text(value):
@@ -146,6 +161,34 @@ def platform(p):
     if p.get('current_status') == 'Under construction':
         attrs['CONDTN'] = 1
     return objl, attrs
+
+
+def safety_zone(p, point):
+    """The 500 m zone round a platform that stands above the water and is
+    still there, or None. Decommissioned and closed down ones keep it: the
+    zone lasts as long as the structure stands."""
+    if p.get('category') in NO_SURFACE_STRUCTURE or p.get('function') == 'Subsea':
+        return None
+    if p.get('category') == 'OTHER SURFACE' and any(
+        BUOY_WORD.search(text(p.get(k)) or '') for k in ('name', 'function')
+    ):
+        return None
+    if p.get('current_status') == 'Removed' or point.GetDimension() != 0:
+        return None
+    lon, lat = point.GetX(), point.GetY()
+    dlat = SAFETY_ZONE_M / seamarks.METRES_PER_DEGREE
+    dlon = dlat / math.cos(math.radians(lat))
+    ring = ogr.Geometry(ogr.wkbLinearRing)
+    for i in range(SAFETY_ZONE_VERTICES + 1):
+        angle = 2 * math.pi * (i % SAFETY_ZONE_VERTICES) / SAFETY_ZONE_VERTICES
+        ring.AddPoint_2D(lon + dlon * math.cos(angle), lat + dlat * math.sin(angle))
+    zone = ogr.Geometry(ogr.wkbPolygon)
+    zone.AddGeometry(ring)
+    attrs = named(
+        {'CATREA': str(CATREA_SAFETY_ZONE), 'RESTRN': str(RESTRN_ENTRY_PROHIBITED), 'INFORM': SAFETY_ZONE_INFORM},
+        p.get('name'),
+    )
+    return zone, attrs
 
 
 def status(p):
@@ -302,6 +345,19 @@ def layer_files(directory):
     return sorted(glob.glob(os.path.join(directory, '*.json')))
 
 
+def grown_for(path):
+    """grow(feature, bbox): the area a layer file's feature reaches in a
+    unit's build, as a bbox, or a platform's safety zone as a geometry."""
+    if os.path.basename(path) != 'platforms.json':
+        return None
+
+    def grow(feature, bbox):
+        zone = safety_zone(feature.get('properties') or {}, ogr.CreateGeometryFromJson(json.dumps(feature['geometry'])))
+        return bbox if zone is None else zone[0]
+
+    return grow
+
+
 def wreck_positions(items):
     return seamarks.Nearby([(g.GetX(), g.GetY()) for g, _, _ in items if g.GetDimension() == 0], SAME_WRECK_M)
 
@@ -337,7 +393,17 @@ def layers(directory, bbox_geom, charted):
             if found is None:
                 continue
             objl, attrs = found
-            geom = seamarks.clip(ogr.CreateGeometryFromJson(json.dumps(feature['geometry'])), bbox_geom)
+            source = ogr.CreateGeometryFromJson(json.dumps(feature['geometry']))
+            if layer == 'platforms':
+                zone = safety_zone(feature.get('properties') or {}, source)
+                if zone is not None:
+                    clipped = seamarks.clip(zone[0], bbox_geom)
+                    if clipped is not None:
+                        clipped = elsewhere('RESARE', clipped)
+                    if clipped is not None:
+                        ident = f'{SOURCE} {feature.get("id")}{SAFETY_ZONE_IDENT}'
+                        by_class.setdefault('RESARE', []).append((clipped, zone[1], ident))
+            geom = seamarks.clip(source, bbox_geom)
             if geom is None:
                 continue
             if objl == 'WRECKS':
@@ -357,6 +423,33 @@ def layers(directory, bbox_geom, charted):
                 seen.add(key)
             by_class.setdefault(objl, []).append((geom, attrs, f'{SOURCE} {feature.get("id")}'))
     return by_class
+
+
+def is_safety_zone(item):
+    return (item[2] or '').startswith(SOURCE) and item[2].endswith(SAFETY_ZONE_IDENT)
+
+
+def without_safety_zones(layers):
+    """layers less the zones drawn round platforms: those are this build's own
+    guess, and an OSM restriction must not give way to them."""
+    return {objl: [item for item in items if not is_safety_zone(item)] for objl, items in layers.items()}
+
+
+def yield_safety_zones(layers, osm_areas):
+    """Cut the drawn zones in layers['RESARE'] to the water no OSM restricted
+    area among osm_areas covers, so a charted restriction stands as charted."""
+    if not osm_areas or 'RESARE' not in layers:
+        return
+    uncovered = seamarks.outlined_in({'RESARE': osm_areas})
+    kept = []
+    for item in layers['RESARE']:
+        if is_safety_zone(item):
+            geom = uncovered('RESARE', item[0])
+            if geom is None:
+                continue
+            item = (geom, *item[1:])
+        kept.append(item)
+    layers['RESARE'] = kept
 
 
 def charted_near(charted, classes, radius_m):
