@@ -31,7 +31,18 @@ vector tile) that all lie inside that tile, so no tile at z ≥ 9 belongs to two
 on the boat is the union of its units' `tiles` rows, plus the region
 overview's rows for z < 9 when the index has one. An overview covers a whole
 sea (`overviews/<id>.json`), so the regions of one sea list the same file:
-a set takes it once. Serve a set as that one chart, not as
+a set takes it once. A set with regions of two seas takes both overviews;
+near the seas' edge both hold the same z4 to z8 tiles, so a tile in both is
+merged, its layers' features joined, rather than one replacing the other.
+A unit of a region both seas share can be in both overviews, each time
+simplified a little differently. Every overview feature carries the
+property `x-odc-unit`, the unit it comes from, so a merged tile keeps all
+features of the first overview and only those of the second whose
+`x-odc-unit` none of the first one's features in that tile has: each unit's
+objects are drawn once. An overview built before the property has none, so
+its features are all joined and a shared unit's objects can show twice until
+that overview is rebuilt; the overview's version covers its builder, so the
+next run of each sea rebuilds it. Serve a set as that one chart, not as
 one chart per unit: a renderer draws a label from the tile that holds its
 point and clips each chart to its own bounds, so labels next to a unit edge
 would be cut in half.
@@ -122,7 +133,9 @@ restricted, military and wind farm area; contours and point dangers from
 z6, lights, cables, pipelines and fishing gear from z7. Soundings, buoys
 and buildings are left to the units. Its metadata carries `x-odc-overview`
 (the sea's id) and `x-odc-version`, which changes when, and only when, one
-of its units' versions does. A region indexed for the first time has
+of its units' versions does. An overview may also draw the part of another
+sea's region that faces its own sea (Jutland's west coast in the North Sea
+overview); that region's `overview` stays its own sea's. A region indexed for the first time has
 `overview: null` until its sea's next overview build; a region whose units
 change keeps its overview until then, so an overview may lag its units.
 

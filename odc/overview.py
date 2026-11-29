@@ -33,6 +33,7 @@ from odc.build_unit import bbox_polygon
 from odc.grid import UNIT_ZOOM, Unit
 
 OVERVIEW_MINZOOM = 4
+UNIT_PROPERTY = 'x-odc-unit'
 OVERVIEW_MAXZOOM = UNIT_ZOOM - 1
 # Class -> the first overview zoom that shows it. Areas a passage must keep
 # clear of show from the smallest zoom; point dangers once a tile is a few
@@ -77,15 +78,27 @@ def load(path):
         return json.load(fh)
 
 
+def drawn(overview, unit):
+    """Whether the overview draws the unit: every unit of its own regions, and
+    those of a region another sea's overview serves that lie in the box the
+    overview shares of it (`shared`, region id -> bbox), so a coast that
+    faces both seas shows in both."""
+    if unit['region'] in overview['regions']:
+        return True
+    box = overview.get('shared', {}).get(unit['region'])
+    if box is None:
+        return False
+    w, s, e, n = Unit.parse(unit['id']).bounds
+    return w < box[2] and e > box[0] and s < box[3] and n > box[1]
+
+
 def units_of(overview, index):
     """One entry per unit, the latest built: an index served before its
     region took a unit over from another lists it twice."""
-    regions = set(overview['regions'])
     latest = {}
     for unit in sorted(index['units'], key=lambda u: (u.get('built', ''), u['region'])):
-        if unit['region'] in regions:
-            latest[unit['id']] = unit
-    return [latest[unit_id] for unit_id in sorted(latest)]
+        latest[unit['id']] = unit
+    return [latest[unit_id] for unit_id in sorted(latest) if drawn(overview, latest[unit_id])]
 
 
 def version(overview, units):
@@ -107,8 +120,9 @@ def release_tag(overview_id):
     return f'overview-{overview_id}'
 
 
-def kept(layer, feature, unit_box):
-    """The feature cut to its unit, with its overview zoom, or None."""
+def kept(layer, feature, unit_box, unit_id):
+    """The feature cut to its unit, with its overview zoom and the unit it
+    came from, or None."""
     geometry = ogr.CreateGeometryFromJson(json.dumps(feature['geometry']))
     if geometry is None or geometry.IsEmpty():
         return None
@@ -118,7 +132,9 @@ def kept(layer, feature, unit_box):
             return None
     return {
         'type': 'Feature',
-        'properties': feature.get('properties') or {},
+        # Two seas' overviews can both hold a shared unit: a consumer merging
+        # them takes each unit's features from one (docs/index-format.md).
+        'properties': {**(feature.get('properties') or {}), UNIT_PROPERTY: unit_id},
         'geometry': json.loads(geometry.ExportToJson(['COORDINATE_PRECISION=6'])),
         'tippecanoe': {'minzoom': MINZOOM[layer]},
     }
@@ -142,7 +158,7 @@ def unit_features(mbtiles, unit):
             if name not in MINZOOM:
                 continue
             for feature in layer['features']:
-                found = kept(name, feature, box)
+                found = kept(name, feature, box, unit.id)
                 if found is not None:
                     yield name, found
 
@@ -189,7 +205,8 @@ def collect(overview, index, work):
 
 
 def attribution_of(overview, index):
-    texts = [r.get('attribution', '') for r in index['regions'] if r['id'] in overview['regions']]
+    regions = set(overview['regions']) | set(overview.get('shared', {}))
+    texts = [r.get('attribution', '') for r in index['regions'] if r['id'] in regions]
     return attribution.merge(t for t in texts if t)
 
 
