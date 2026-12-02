@@ -1054,3 +1054,139 @@ def test_a_traficom_sounding_on_a_square_edge_belongs_to_one_square(monkeypatch)
     assert sources.traficom_square('Sounding_P', 24, 60) == []
     [kept] = sources.traficom_square('Sounding_P', 25, 60)
     assert kept['properties'] == {'quasou': '1', 'sordat': '20140523', 'depth': 4.2}
+
+
+def test_between_two_crossings_of_one_contour_nothing_is_filled():
+    nodata = np.float32(3.4e38)
+    heights = np.full((1, 9), nodata, np.float32)
+    heights[0, [0, 4, 8]] = [-10.0, -5.0, -5.0]
+    filled = sources.fill_between_lines(heights, nodata, 8, level=False)
+    assert filled[0, 1:4].tolist() == [-8.75, -7.5, -6.25]
+    assert (filled[0, 5:8] == nodata).all()
+
+
+def test_mapa_contours_go_on_the_chart_datum_shoaler_first_and_never_across_land(monkeypatch, tmp_path):
+    from osgeo import gdal, ogr
+
+    def line(contour, coords):
+        return {
+            'type': 'Feature',
+            'properties': {'contour': contour},
+            'geometry': {'type': 'LineString', 'coordinates': coords},
+        }
+
+    pages = [
+        # Two contours crossing the same cells, on separate pages: the shoaler wins.
+        [line(-20, [[0.1, 0.5], [0.1, 0.6]]), line(-10, [[0.105, 0.5], [0.105, 0.6]])],
+        [line(-15, [[0.1, 0.5], [0.1, 0.6]]), line(-5, [[0.11, 0.5], [0.11, 0.6]])],
+        # Two contours with land between them.
+        [line(-10, [[0.2, 0.5], [0.2, 0.6]]), line(-5, [[0.21, 0.5], [0.21, 0.6]])],
+    ]
+    asked = []
+
+    def mapa_pages(bounds):
+        asked.append(bounds)
+        return iter(pages if len(asked) == 1 else [])
+
+    monkeypatch.setattr(sources, 'mapa_pages', mapa_pages)
+    land_path = str(tmp_path / 'land.gpkg')
+    ds = ogr.GetDriverByName('GPKG').CreateDataSource(land_path)
+    layer = ds.CreateLayer('land', geom_type=ogr.wkbPolygon)
+    feature = ogr.Feature(layer.GetLayerDefn())
+    feature.SetGeometry(ogr.CreateGeometryFromWkt('POLYGON((0.203 0.4,0.207 0.4,0.207 0.7,0.203 0.7,0.203 0.4))'))
+    layer.CreateFeature(feature)
+    ds = layer = feature = None
+    target = tmp_path / 'dem'
+    target.mkdir()
+    sources.fetch_mapa((0.05, 0.45, 0.3, 0.65), str(target), str(tmp_path), 1.5, land_path)
+    assert sorted(os.listdir(target)) == ['mapa_+00_+000.tif']
+    ds = gdal.Open(str(target / 'mapa_+00_+000.tif'))
+    x0, dx, _, y0, _, dy = ds.GetGeoTransform()
+    band = ds.GetRasterBand(1)
+    heights = band.ReadAsArray()
+
+    def at(lon, lat):
+        return float(heights[int((lat - y0) / dy), int((lon - x0) / dx)])
+
+    assert at(0.1, 0.55) == -13.5
+    assert -8.5 < at(0.1075, 0.55) < -3.5
+    for lon in (0.2015, 0.205, 0.2085):
+        assert at(lon, 0.55) == band.GetNoDataValue()
+
+
+def test_mapa_one_page_burns_the_shoalest_contour_and_a_refresh_drops_stale_tiles(monkeypatch, tmp_path):
+    import pytest
+    from osgeo import gdal, ogr
+
+    def line(contour, coords):
+        return {
+            'type': 'Feature',
+            'properties': {'contour': contour},
+            'geometry': {'type': 'LineString', 'coordinates': coords},
+        }
+
+    # The shoaler contour first, so it would burn under the deeper one.
+    page = [line(-10, [[0.1, 0.5], [0.1, 0.6]]), line(-20, [[0.1, 0.5], [0.1, 0.6]])]
+    asked = []
+
+    def mapa_pages(bounds):
+        asked.append(bounds)
+        return iter([page] if len(asked) == 1 else [])
+
+    monkeypatch.setattr(sources, 'mapa_pages', mapa_pages)
+    land_path = str(tmp_path / 'land.gpkg')
+    ds = ogr.GetDriverByName('GPKG').CreateDataSource(land_path)
+    ds.CreateLayer('land', geom_type=ogr.wkbPolygon)
+    ds = None
+    target = tmp_path / 'dem'
+    target.mkdir()
+    stale = target / 'mapa_+05_+005.tif'
+    stale.write_bytes(b'old')
+
+    def failing(bounds):
+        raise OSError('service down')
+
+    monkeypatch.setattr(sources, 'mapa_pages', failing)
+    with pytest.raises(OSError):
+        sources.fetch_mapa((0.05, 0.45, 0.3, 0.65), str(target), str(tmp_path), 0.0, land_path)
+    assert stale.exists()
+
+    monkeypatch.setattr(sources, 'mapa_pages', mapa_pages)
+    sources.fetch_mapa((0.05, 0.45, 0.3, 0.65), str(target), str(tmp_path), 0.0, land_path)
+    assert sorted(os.listdir(target)) == ['mapa_+00_+000.tif']
+    ds = gdal.Open(str(target / 'mapa_+00_+000.tif'))
+    x0, dx, _, y0, _, dy = ds.GetGeoTransform()
+    heights = ds.GetRasterBand(1).ReadAsArray()
+    assert float(heights[int((0.55 - y0) / dy), int((0.1 - x0) / dx)]) == -10.0
+
+
+def test_mapa_pages_continue_after_a_short_page(monkeypatch):
+    contours = [{'properties': {'contour': -5 * i}} for i in range(5)]
+    starts = []
+
+    class Answer(io.BytesIO):
+        def __enter__(self):
+            return self
+
+    def get(url, timeout):
+        start = int(urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)['startIndex'][0])
+        starts.append(start)
+        page = contours[start : start + 2]
+        return Answer(json.dumps({'features': page, 'numberMatched': len(contours)}).encode())
+
+    monkeypatch.setattr(sources.shom, 'get', get)
+    monkeypatch.setattr(sources, 'MAPA_PAGE', 3)
+    assert [f for page in sources.mapa_pages((0, 0, 1, 1)) for f in page] == contours
+    assert starts == [0, 2, 4]
+
+
+def test_mapa_pages_stop_short_with_an_error(monkeypatch):
+    class Answer(io.BytesIO):
+        def __enter__(self):
+            return self
+
+    monkeypatch.setattr(
+        sources.shom, 'get', lambda url, timeout: Answer(json.dumps({'features': [], 'numberMatched': 4}).encode())
+    )
+    with pytest.raises(RuntimeError, match='0 of 4'):
+        list(sources.mapa_pages((0, 0, 1, 1)))
