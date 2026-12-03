@@ -637,7 +637,8 @@ def clearance_objects(signs, bridges, opening, lines):
         name = (p.get('nimi') or '').strip()
         if name:
             attrs['OBJNAM'] = name
-        near = [k for k, group in enumerate(groups) if polygon_distance(group[0][3], g) <= SAME_BRIDGE_M]
+        # Any clearance of a bridge near the opening makes it the opening's: its first may lie farther.
+        near = [k for k, group in enumerate(groups) if any(polygon_distance(c[3], g) <= SAME_BRIDGE_M for c in group)]
         if near:
             attrs['VERCCL'] = tidy(min(lowest(groups[k]) for k in near))
             used.update(near)
