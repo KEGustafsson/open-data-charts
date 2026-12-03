@@ -30,7 +30,10 @@
   chart/<band>__<CLASS>__<layer>.json   LINZ's New Zealand chart objects (CC BY 4.0), one file
                                   per LDS layer, band 0 the smallest scale (odc.chart), and
                                   Traficom's Finnish depths and the FTIA's swept fairway areas
-                                  (DRGARE, TWRTPT), one file per layer and square, if asked for
+                                  (DRGARE, TWRTPT), navigation and leading lines (RECTRC, NAVLNE),
+                                  restriction areas (RESARE), bridges and locks (BRIDGE, LOKBSN)
+                                  and aids to navigation (odc.ftia), one file per class, layer and
+                                  square, if asked for
   dataset-dates.json              when datasets whose attribution names that date were obtained
   his.geojsonseq                  the Estonian Transport Administration's rocks, wrecks and
                                   obstructions as S-57 points (odc.vta_his), if asked for
@@ -79,6 +82,7 @@ from odc import (
     attribution,
     build_unit,
     chart,
+    ftia,
     human_activities,
     input_mirror,
     lat_model,
@@ -126,7 +130,7 @@ TRAFICOM_PAGE = 5000
 # depth areas give way to (odc.chart), so every S-57 reader takes the
 # guaranteed depth rather than the band around the channel; navigation
 # areas also as two-way route parts, as Finnish ENCs draw a channel.
-FTIA_WFS = 'https://avoinapi.vaylapilvi.fi/vaylatiedot/ows'
+FTIA_WFS = ftia.WFS
 FTIA_FAIRWAY_AREAS = 'vesivaylatiedot:vaylaalueet_uusi'
 FTIA_PAGE = 5000
 FTIA_NAVIGATION_AREA = 1
@@ -702,6 +706,32 @@ def same_dimension(geom, dimension):
     return multi
 
 
+def square_polygon(west, south):
+    return ogr.CreateGeometryFromWkt(
+        f'POLYGON(({west} {south},{west + chart.SQUARE_DEG} {south},{west + chart.SQUARE_DEG} '
+        f'{south + chart.SQUARE_DEG},{west} {south + chart.SQUARE_DEG},{west} {south}))'
+    )
+
+
+def cut_to_square(geometry, west, south, square=None):
+    """A GeoJSON geometry cut to a chart square, in 2D and of its own
+    dimension, or None. A point on a square's edge belongs to the square
+    east or north of it only."""
+    geom = ogr.CreateGeometryFromJson(json.dumps(geometry))
+    geom.FlattenTo2D()
+    if geom.GetGeometryType() == ogr.wkbPoint:
+        x, y = geom.GetX(), geom.GetY()
+        if not (west <= x < west + chart.SQUARE_DEG and south <= y < south + chart.SQUARE_DEG):
+            return None
+        return json.loads(geom.ExportToJson())
+    square = square or square_polygon(west, south)
+    if not square.Contains(geom):
+        geom = same_dimension(geom.MakeValid().Intersection(square), geom.GetDimension())
+        if geom is None:
+            return None
+    return json.loads(geom.ExportToJson())
+
+
 def wfs_square(url, type_name, sort_by, page_size, west, south, to_feature):
     """A WFS layer's objects in one square, cut to it, in WGS84; to_feature
     makes the kept feature from the cut geometry and the source's
@@ -717,28 +747,17 @@ def wfs_square(url, type_name, sort_by, page_size, west, south, to_feature):
         'sortBy': sort_by,
         'count': page_size,
     }
-    square = ogr.CreateGeometryFromWkt(
-        f'POLYGON(({west} {south},{west + chart.SQUARE_DEG} {south},{west + chart.SQUARE_DEG} '
-        f'{south + chart.SQUARE_DEG},{west} {south + chart.SQUARE_DEG},{west} {south}))'
-    )
+    square = square_polygon(west, south)
     features, start = [], 0
     while True:
         page = shom.get_json(f'{url}?{urllib.parse.urlencode({**params, "startIndex": start})}', timeout=600)
         for feature in page.get('features') or []:
             if not feature.get('geometry'):
                 continue
-            geom = ogr.CreateGeometryFromJson(json.dumps(feature['geometry']))
-            geom.FlattenTo2D()
-            if geom.GetGeometryType() == ogr.wkbPoint:
-                # A sounding on a square's edge belongs to the square east or north of it only.
-                x, y = geom.GetX(), geom.GetY()
-                if not (west <= x < west + chart.SQUARE_DEG and south <= y < south + chart.SQUARE_DEG):
-                    continue
-            elif not square.Contains(geom):
-                geom = same_dimension(geom.MakeValid().Intersection(square), geom.GetDimension())
-                if geom is None:
-                    continue
-            kept = to_feature(feature, json.loads(geom.ExportToJson()))
+            geometry = cut_to_square(feature['geometry'], west, south, square)
+            if geometry is None:
+                continue
+            kept = to_feature(feature, geometry)
             if kept is not None:
                 features.append(kept)
         returned = len(page.get('features') or [])
@@ -854,6 +873,84 @@ def fetch_ftia_fairways(region, target):
         print(f'{total:7d}  {objl} (FTIA fairway areas)', flush=True)
 
 
+def ftia_layer(name, bbox=None):
+    """One of the FTIA register's layers (odc.ftia.LAYERS), whole or the
+    part meeting bbox, in WGS84, in its key's order."""
+    type_name, sort_by = ftia.LAYERS[name]
+    params = {
+        'service': 'WFS',
+        'version': '2.0.0',
+        'request': 'GetFeature',
+        'typeNames': type_name,
+        'outputFormat': 'application/json',
+        'srsName': 'urn:ogc:def:crs:EPSG::4326',
+        'sortBy': sort_by,
+        'count': FTIA_PAGE,
+    }
+    if bbox is not None:
+        minlon, minlat, maxlon, maxlat = bbox
+        params['bbox'] = f'{minlat},{minlon},{maxlat},{maxlon},urn:ogc:def:crs:EPSG::4326'
+    features = []
+    while True:
+        query = urllib.parse.urlencode({**params, 'startIndex': len(features)})
+        page = shom.get_json(f'{ftia.WFS}?{query}', timeout=600)
+        batch = page.get('features') or []
+        features.extend(batch)
+        if len(batch) < FTIA_PAGE:
+            return features
+
+
+def grown(bounds, metres):
+    minlon, minlat, maxlon, maxlat = bounds
+    dlat = metres / ftia.METRES_PER_DEGREE
+    dlon = dlat / max(math.cos(math.radians(max(abs(minlat), abs(maxlat)))), 0.01)
+    return minlon - dlon, minlat - dlat, maxlon + dlon, maxlat + dlat
+
+
+def squares_meeting(geometry, squares):
+    minlon, minlat, maxlon, maxlat = shom.bbox_of(geometry)
+    return [
+        (west, south)
+        for west in range(math.floor(minlon), math.floor(maxlon) + 1)
+        for south in range(math.floor(minlat), math.floor(maxlat) + 1)
+        if (west, south) in squares
+    ]
+
+
+def fetch_ftia(region, target):
+    """The FTIA register's objects the region's sources ask for, one file
+    per class, layer and square, each object cut to its squares."""
+    wanted = [source for source in ftia.NEEDS if source in region.get('sources', [])]
+    if not wanted:
+        return
+    bounds = fetch_bounds(region)
+    names = sorted({name for source in wanted for name in ftia.NEEDS[source]})
+    layers = {}
+    for name in names:
+        # A bridge near the region's edge is placed on a line beyond it.
+        bbox = None if name in ftia.NATIONWIDE else grown(bounds, ftia.REACH_M) if name == 'lines' else bounds
+        layers[name] = ftia_layer(name, bbox)
+        print(f'{len(layers[name]):7d}  FTIA {ftia.LAYERS[name][0]}', flush=True)
+    squares = set(chart_squares(region))
+    by_file = {}
+    for objl, layer, found in ftia.objects(layers, wanted):
+        for west, south in squares_meeting(found['geometry'], squares):
+            geometry = cut_to_square(found['geometry'], west, south)
+            if geometry is None:
+                continue
+            cut = {**found, 'id': f'{found["id"]}{chart.square_name(west, south)}', 'geometry': geometry}
+            by_file.setdefault((objl, f'{layer}{chart.square_name(west, south)}'), []).append(cut)
+    totals = {}
+    for (objl, layer), features in sorted(by_file.items()):
+        save_json(
+            os.path.join(target, chart.file_name(CHART_SQUARE_BAND, objl, layer)),
+            {'type': 'FeatureCollection', 'features': features},
+        )
+        totals[objl] = totals.get(objl, 0) + len(features)
+    for objl, total in sorted(totals.items()):
+        print(f'{total:7d}  {objl} (FTIA)', flush=True)
+
+
 def fetch_his(region, out):
     target = os.path.join(out, 'his.geojsonseq')
     if 'vta-his' not in region.get('sources', []):
@@ -871,6 +968,7 @@ def fetch_chart(region, out):
         fetch_traficom(region, target)
     if 'ftia-fairways' in region.get('sources', []):
         fetch_ftia_fairways(region, target)
+    fetch_ftia(region, target)
     if 'linz-hydro' not in region.get('sources', []):
         return
     key = os.environ.get(LINZ_KEY_ENV)

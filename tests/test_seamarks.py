@@ -2,7 +2,7 @@ import json
 
 from osgeo import ogr
 
-from odc import build_unit, grid, seamarks
+from odc import build_unit, chart, grid, seamarks
 
 BBOX = build_unit.bbox_polygon(0.0, 0.0, 1.0, 1.0)
 
@@ -361,6 +361,28 @@ def test_seamark_tags_win_over_the_plain_tags():
     assert seamarks.as_seamark(cable)['seamark:cable_submarine:category'] == 'transmission'
     turbine = {'generator:source': 'wind', 'seamark:landmark:category': 'chimney'}
     assert seamarks.as_seamark(turbine)['seamark:landmark:category'] == 'chimney'
+
+
+def test_an_ftia_aid_in_the_chart_takes_the_place_of_an_osm_aid(tmp_path):
+    wfs, charts = tmp_path / 'wfs', tmp_path / 'chart'
+    wfs.mkdir()
+    charts.mkdir()
+    mile = 1852 / 111320
+    ftia_aid = {
+        'type': 'Feature',
+        'id': 'ftia-aid.1-e0n0',
+        'properties': {'CATLAM': 1},
+        'geometry': {'type': 'Point', 'coordinates': [-0.5 * mile, 0.5]},
+    }
+    (charts / chart.file_name(1, 'BOYLAT', 'ftia-aids-e-1n0')).write_text(json.dumps({'features': [ftia_aid]}))
+    classes, attributes = build_unit.load_s57_tables()
+    charted = build_unit.shom_aids_near(str(wfs), attributes, classes, (0.0, 0.0, 1.0, 1.0), str(charts))
+    items = [
+        ({'seamark:type': 'buoy_lateral'}, node(0.1 * mile, 0.5)),
+        ({'seamark:type': 'buoy_lateral'}, node(0.1 * mile, 0.6)),
+    ]
+    kept = seamarks.seamark_layers(items, BBOX, 'OSM', charted)['BOYLAT']
+    assert [round(g.GetY(), 1) for g, _, _ in kept] == [0.6]
 
 
 def test_bridges_and_overhead_cables_keep_their_clearances():
