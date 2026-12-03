@@ -101,6 +101,13 @@ HALF_SPAN_M = 50.0
 # Without a line, a disk this wide round the bridge: any way under it meets it.
 OFF_LINE_M = 50.0
 DISK_SIDES = 16
+# How far a bridge's inputs lie from it: it is drawn up to REACH_M +
+# HALF_SPAN_M from its first clearance, which takes the clearances within
+# SAME_BRIDGE_M of it, and an opening bridge takes a bridge with a clearance
+# within SAME_BRIDGE_M of it. A region reads these layers this far past its
+# units, so a bridge at its edge is the bridge its neighbour charts.
+CLEARANCE_REACH_M = REACH_M + HALF_SPAN_M + 2 * SAME_BRIDGE_M
+CLEARANCE_INPUTS = ('lines', 'signs', 'bridges', 'opening')
 OPENING = 2
 PRECISION = 7
 

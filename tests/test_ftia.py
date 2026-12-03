@@ -353,3 +353,34 @@ def test_aids_are_kept_as_far_out_as_openseamap_marks_give_way_to_them(monkeypat
     assert asked['aids'][2] > east
     names = sorted(os.listdir(tmp_path / 'chart'))
     assert names == [chart.file_name(1, 'BOYLAT', f'ftia-aids{chart.square_name(math.floor(east + 0.01), 60)}')]
+
+
+def test_a_bridge_at_the_region_s_edge_takes_the_clearances_signed_past_it(monkeypatch, tmp_path):
+    region = {'bbox': [22.1, 60.1, 22.9, 60.9], 'sources': ['ftia-clearances']}
+    bounds = sources.fetch_bounds(region)
+    east = bounds[2]
+    # The register's 6 m about 27 m inside the units' edge, a 4 m sign about 80 m past it.
+    inside = feature({'id': 9, 'alittav_vayla_korkraj_vesiv': '6'}, point(east - 0.0005, 60.5))
+    past = feature({'id': 1, 'vlmlajityyppi': 15, 'rajoitusarvo': 4.0}, point(east + 0.0015, 60.5))
+    layers = {'bridges': [inside], 'signs': [past], 'lines': [], 'opening': [], 'locks': []}
+    asked = {}
+
+    def ftia_layer(name, bbox=None):
+        asked[name] = bbox
+        west, south, east_, north = bbox
+        return [
+            f
+            for f in layers[name]
+            if west <= f['geometry']['coordinates'][0] <= east_ and south <= f['geometry']['coordinates'][1] <= north
+        ]
+
+    monkeypatch.setattr(sources, 'ftia_layer', ftia_layer)
+    sources.fetch_chart(region, str(tmp_path))
+    wide = sources.grown(bounds, ftia.CLEARANCE_REACH_M)
+    assert {name: asked[name] for name in ftia.CLEARANCE_INPUTS} == dict.fromkeys(ftia.CLEARANCE_INPUTS, wide)
+    assert asked['locks'] == bounds
+    clearances = set()
+    for name in os.listdir(tmp_path / 'chart'):
+        with open(tmp_path / 'chart' / name, encoding='utf-8') as fh:
+            clearances |= {f['properties']['VERCLR'] for f in json.load(fh)['features']}
+    assert clearances == {4}

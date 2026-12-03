@@ -963,9 +963,9 @@ def fetch_ftia(region, target):
     for name in names:
         if name in ftia.NATIONWIDE:
             bbox = None
-        elif name == 'lines':
-            # A bridge near the region's edge is placed on a line beyond it.
-            bbox = grown(bounds, ftia.REACH_M)
+        elif name in ftia.CLEARANCE_INPUTS:
+            # A bridge near the region's edge takes clearances, lines and opening bridges beyond it.
+            bbox = grown(bounds, ftia.CLEARANCE_REACH_M)
         else:
             bbox = aid_bounds if name in ftia.NEEDS['ftia-aids'] else bounds
         layers[name] = ftia_layer(name, bbox)
