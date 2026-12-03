@@ -234,9 +234,17 @@ def positive(value):
     return n if n is not None and n > 0 else None
 
 
+def half_up(x, digits):
+    """x rounded to digits decimals, halves up: the same floats as
+    signalk-underkeel's Math.floor(x * 10 ** digits + 0.5) / 10 ** digits,
+    where Python's round() takes halves to even."""
+    scale = 10.0**digits
+    return math.floor(x * scale + 0.5) / scale
+
+
 def tidy(n):
     """A float as the charts write it: whole numbers without a fraction."""
-    return int(n) if float(n).is_integer() else round(n, 2)
+    return int(n) if float(n).is_integer() else half_up(n, 2)
 
 
 def split_list(value):
@@ -250,7 +258,7 @@ def feature(objl, ident, geometry, properties):
 def flat(coords):
     """Coordinates without heights, rounded as written."""
     if isinstance(coords[0], (int, float)):
-        return [round(coords[0], PRECISION), round(coords[1], PRECISION)]
+        return [half_up(coords[0], PRECISION), half_up(coords[1], PRECISION)]
     return [flat(c) for c in coords]
 
 
@@ -362,7 +370,7 @@ def line_objects(lines, leading, fairways):
         }
         orient = number(p.get('tosisuunta'))
         if orient is not None:
-            attrs['ORIENT'] = round(orient, 1) % 360
+            attrs['ORIENT'] = half_up(orient, 1) % 360
         if swept is not None:
             attrs['DRVAL1'] = tidy(swept)
         if draught is not None:
@@ -379,7 +387,7 @@ def line_objects(lines, leading, fairways):
         attrs = {'CATNAV': LEADING_LINE, **names(p, fairways_of(p, fairways))}
         orient = number(p.get('suunta'))
         if orient is not None:
-            attrs['ORIENT'] = round(orient, 1) % 360
+            attrs['ORIENT'] = half_up(orient, 1) % 360
         attrs['INFORM'] = 'Leading line'
         out.append(feature('NAVLNE', f'ftia-leading.{p.get("taululinjaid")}', flat_geometry(g), attrs))
     return out
@@ -420,7 +428,7 @@ def restriction_objects(restrictions):
             text = RESTRICTIONS[code][0]
             limit = positive(p.get('suuruus'))
             if code == SPEED_LIMIT and limit is not None:
-                text = f'speed limit {tidy(limit)} km/h ({tidy(round(limit * KNOTS_PER_KMH, 1))} kn)'
+                text = f'speed limit {tidy(limit)} km/h ({tidy(half_up(limit * KNOTS_PER_KMH, 1))} kn)'
             said.append(text)
         attrs = {}
         restrn = sorted({RESTRICTIONS[c][1] for c in codes if RESTRICTIONS[c][1] is not None})
@@ -457,7 +465,7 @@ class Frame:
         return (lon - self.lon) * self.kx, (lat - self.lat) * METRES_PER_DEGREE
 
     def back(self, x, y):
-        return [round(self.lon + x / self.kx, PRECISION), round(self.lat + y / METRES_PER_DEGREE, PRECISION)]
+        return [half_up(self.lon + x / self.kx, PRECISION), half_up(self.lat + y / METRES_PER_DEGREE, PRECISION)]
 
 
 def distance(a, b, frame):

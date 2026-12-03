@@ -158,6 +158,34 @@
      "vaylan_nimi": "[9999: Yksityinen väylä](vaylat:jnro=9999)",
      "irrotus_pvm": "2026-12-03T00:28:25Z"
     }
+   },
+   {
+    "type": "Feature",
+    "geometry": {
+     "type": "LineString",
+     "coordinates": [
+      [
+       22.42,
+       60.3
+      ],
+      [
+       22.43,
+       60.3001
+      ]
+     ]
+    },
+    "properties": {
+     "navigointilinjaid": 302703,
+     "tyyppi": "Teoreettinen kaarre",
+     "tyyppikoodi": 4,
+     "mitoitussyvays": "2,4",
+     "haraussyvyys": 3.125,
+     "vertaustaso": "MW2020",
+     "tosisuunta": 88.25,
+     "sade": 250,
+     "jnro": "3990",
+     "irrotus_pvm": "2026-12-03T00:28:25Z"
+    }
    }
   ],
   "leading": [
@@ -583,6 +611,34 @@
     "DRVAL1": 2,
     "DRAUGHT": 1.5,
     "INFORM": "Fairway navigation line, laid out for 1.5 m draught, swept to 2 m below N2000"
+   }
+  },
+  {
+   "class": "RECTRC",
+   "id": "ftia-line.302703",
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      22.42,
+      60.3
+     ],
+     [
+      22.43,
+      60.3001
+     ]
+    ]
+   },
+   "properties": {
+    "CATTRK": 2,
+    "TRAFIC": 4,
+    "OBJNAM": "Kirjais–Nötö veneväylä",
+    "NOBJNM": "Kirjais–Nötö båtled",
+    "ORIENT": 88.3,
+    "DRVAL1": 3.13,
+    "DRAUGHT": 2.4,
+    "FAIRWAY_CLASS": "6",
+    "INFORM": "Fairway navigation line of a boat route (VL6), laid out for 2.4 m draught, swept to 3.13 m below MW2020"
    }
   },
   {

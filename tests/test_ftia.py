@@ -327,3 +327,9 @@ def test_the_register_objects_are_cut_into_the_chart_squares(monkeypatch, tmp_pa
     assert west['id'] == 'ftia-line.1-e22n60'
     assert west['geometry']['coordinates'] == [[[22.5, 60.5], [23.0, 60.5]]]
     assert west['properties']['DRVAL1'] == 3
+
+
+def test_halves_round_up_as_signalk_underkeel_rounds_them():
+    # Python's round() takes 0.25 to 0.2 and 3.125 to 3.12; JavaScript's Math.round up.
+    assert ftia.half_up(0.25, 1) == 0.3
+    assert ftia.tidy(3.125) == 3.13
