@@ -1,6 +1,7 @@
 import json
 import math
 import os
+import urllib.parse
 
 import pytest
 
@@ -355,32 +356,56 @@ def test_aids_are_kept_as_far_out_as_openseamap_marks_give_way_to_them(monkeypat
     assert names == [chart.file_name(1, 'BOYLAT', f'ftia-aids{chart.square_name(math.floor(east + 0.01), 60)}')]
 
 
-def test_a_bridge_at_the_region_s_edge_takes_the_clearances_signed_past_it(monkeypatch, tmp_path):
+def test_a_bridge_at_the_region_s_edge_is_grouped_as_its_neighbour_groups_it(monkeypatch, tmp_path):
     region = {'bbox': [22.1, 60.1, 22.9, 60.9], 'sources': ['ftia-clearances']}
     bounds = sources.fetch_bounds(region)
     east = bounds[2]
-    # The register's 6 m about 27 m inside the units' edge, a 4 m sign about 80 m past it.
-    inside = feature({'id': 9, 'alittav_vayla_korkraj_vesiv': '6'}, point(east - 0.0005, 60.5))
-    past = feature({'id': 1, 'vlmlajityyppi': 15, 'rajoitusarvo': 4.0}, point(east + 0.0015, 60.5))
-    layers = {'bridges': [inside], 'signs': [past], 'lines': [], 'opening': [], 'locks': []}
+    step = 140 / (ftia.METRES_PER_DEGREE * math.cos(math.radians(60.5)))
+    # Register bridges every 140 m from 20 m inside the units' edge out to 680 m past it, the
+    # farthest first in the register's order: it takes the next, the third the fourth, the fifth
+    # the one inside. Without the farthest the one inside would be a bridge of its own.
+    chain = [
+        feature(
+            {'id': k, 'alittav_vayla_korkraj_vesiv': '4' if k == 6 else '6'},
+            point(east + (6 - k) * step - step / 7, 60.5),
+        )
+        for k in range(1, 7)
+    ]
+    layers = {'bridges': chain, 'signs': [], 'lines': [], 'opening': [], 'locks': []}
     asked = {}
 
     def ftia_layer(name, bbox=None):
         asked[name] = bbox
+        if bbox is None:
+            return layers[name]
         west, south, east_, north = bbox
-        return [
-            f
-            for f in layers[name]
-            if west <= f['geometry']['coordinates'][0] <= east_ and south <= f['geometry']['coordinates'][1] <= north
-        ]
+        return [f for f in layers[name] if west <= f['geometry']['coordinates'][0] <= east_]
 
     monkeypatch.setattr(sources, 'ftia_layer', ftia_layer)
     sources.fetch_chart(region, str(tmp_path))
-    wide = sources.grown(bounds, ftia.CLEARANCE_REACH_M)
-    assert {name: asked[name] for name in ftia.CLEARANCE_INPUTS} == dict.fromkeys(ftia.CLEARANCE_INPUTS, wide)
+    nationwide = ('signs', 'bridges', 'opening')
+    assert {name: asked[name] for name in nationwide} == dict.fromkeys(nationwide)
+    assert asked['lines'] == sources.grown(bounds, ftia.LINE_REACH_M)
     assert asked['locks'] == bounds
-    clearances = set()
+    bridges = {}
     for name in os.listdir(tmp_path / 'chart'):
         with open(tmp_path / 'chart' / name, encoding='utf-8') as fh:
-            clearances |= {f['properties']['VERCLR'] for f in json.load(fh)['features']}
-    assert clearances == {4}
+            bridges |= {f['id'].split('-e')[0]: f['properties']['VERCLR'] for f in json.load(fh)['features']}
+    assert bridges == {'ftia-bridge.register-1': 6, 'ftia-bridge.register-3': 6, 'ftia-bridge.register-5': 4}
+
+
+def test_the_nationwide_clearance_layers_are_read_only_where_they_state_one(monkeypatch):
+    urls = []
+
+    def get_json(url, timeout=None):
+        urls.append(urllib.parse.parse_qs(urllib.parse.urlsplit(url).query))
+        return {'features': []}
+
+    monkeypatch.setattr(sources.shom, 'get_json', get_json)
+    sources.ftia_layer('signs')
+    sources.ftia_layer('bridges')
+    sources.ftia_layer('signs', (22.0, 60.0, 22.5, 60.5))
+    assert urls[0]['CQL_FILTER'] == [f'vlmlajityyppi={ftia.CLEARANCE_SIGN}']
+    assert urls[1]['CQL_FILTER'] == ["alittav_vayla_korkraj_vesiv <> ''"]
+    # A WFS takes a bbox or a filter, not both.
+    assert 'CQL_FILTER' not in urls[2] and 'bbox' in urls[2]

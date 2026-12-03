@@ -920,6 +920,8 @@ def ftia_layer(name, bbox=None):
     if bbox is not None:
         minlon, minlat, maxlon, maxlat = bbox
         params['bbox'] = f'{minlat},{minlon},{maxlat},{maxlon},urn:ogc:def:crs:EPSG::4326'
+    elif name in ftia.FILTERS:
+        params['CQL_FILTER'] = ftia.FILTERS[name]
     features = []
     while True:
         query = urllib.parse.urlencode({**params, 'startIndex': len(features)})
@@ -963,9 +965,9 @@ def fetch_ftia(region, target):
     for name in names:
         if name in ftia.NATIONWIDE:
             bbox = None
-        elif name in ftia.CLEARANCE_INPUTS:
-            # A bridge near the region's edge takes clearances, lines and opening bridges beyond it.
-            bbox = grown(bounds, ftia.CLEARANCE_REACH_M)
+        elif name == 'lines':
+            # A bridge near the region's edge is drawn on a line beyond it.
+            bbox = grown(bounds, ftia.LINE_REACH_M)
         else:
             bbox = aid_bounds if name in ftia.NEEDS['ftia-aids'] else bounds
         layers[name] = ftia_layer(name, bbox)

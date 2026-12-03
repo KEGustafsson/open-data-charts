@@ -41,7 +41,11 @@ LAYERS = {
     'racons': ('vesivaylatiedot:tutkamajakat_uusi', 'id'),
 }
 # The register is read whole: a line names its fairways by number only.
-NATIONWIDE = {'register'}
+# Read whole, not over a region: the register, and what makes a bridge, since
+# clearances group into bridges in their order (bridges_of) and a region that
+# read only some of them could group its border's differently from its
+# neighbour.
+NATIONWIDE = {'register', 'signs', 'bridges', 'opening'}
 # Which layers each source of a region needs. Clearances are placed on the lines.
 NEEDS = {
     'ftia-lines': ('register', 'lines', 'leading'),
@@ -91,6 +95,9 @@ PERIOD = re.compile(r'(\d{1,2})\.(\d{1,2})\.?\s*[-–]\s*(\d{1,2})\.(\d{1,2})\.'
 # cable, in metres: at 217 of the 244 register bridges with one within 300 m
 # it states the register's own clearance, and a lower one at the rest.
 CLEARANCE_SIGN = 15
+# The nationwide layers read only where they state a clearance: the code
+# still reads each value.
+FILTERS = {'signs': f'vlmlajityyppi={CLEARANCE_SIGN}', 'bridges': "alittav_vayla_korkraj_vesiv <> ''"}
 # Signs and register entries this close are one bridge, held to the lowest
 # clearance any of them states.
 SAME_BRIDGE_M = 150.0
@@ -101,13 +108,10 @@ HALF_SPAN_M = 50.0
 # Without a line, a disk this wide round the bridge: any way under it meets it.
 OFF_LINE_M = 50.0
 DISK_SIDES = 16
-# How far a bridge's inputs lie from it: it is drawn up to REACH_M +
-# HALF_SPAN_M from its first clearance, which takes the clearances within
-# SAME_BRIDGE_M of it, and an opening bridge takes a bridge with a clearance
-# within SAME_BRIDGE_M of it. A region reads these layers this far past its
-# units, so a bridge at its edge is the bridge its neighbour charts.
-CLEARANCE_REACH_M = REACH_M + HALF_SPAN_M + 2 * SAME_BRIDGE_M
-CLEARANCE_INPUTS = ('lines', 'signs', 'bridges', 'opening')
+# A bridge that reaches a region's units has its first clearance within
+# REACH_M + HALF_SPAN_M of them and is drawn on the nearest line within REACH_M
+# of that: a region reads the lines this far past its units.
+LINE_REACH_M = 2 * REACH_M + HALF_SPAN_M
 OPENING = 2
 PRECISION = 7
 
