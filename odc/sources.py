@@ -850,7 +850,11 @@ def route_attributes(props):
 
 
 def chart_squares(region):
-    minlon, minlat, maxlon, maxlat = fetch_bounds(region)
+    return squares_over(fetch_bounds(region))
+
+
+def squares_over(bounds):
+    minlon, minlat, maxlon, maxlat = bounds
     return [
         (west, south)
         for south in range(math.floor(minlat), math.ceil(maxlat), chart.SQUARE_DEG)
@@ -950,17 +954,27 @@ def fetch_ftia(region, target):
     if not wanted:
         return
     bounds = fetch_bounds(region)
+    # An OSM aid gives way to an FTIA aid up to a mile beyond the region's
+    # units (farther with EMODnet), as to a Shom aid: the aids are read and
+    # kept as far out as that check reads.
+    aid_bounds = wfs_bounds(region)
     names = sorted({name for source in wanted for name in ftia.NEEDS[source]})
     layers = {}
     for name in names:
-        # A bridge near the region's edge is placed on a line beyond it.
-        bbox = None if name in ftia.NATIONWIDE else grown(bounds, ftia.REACH_M) if name == 'lines' else bounds
+        if name in ftia.NATIONWIDE:
+            bbox = None
+        elif name == 'lines':
+            # A bridge near the region's edge is placed on a line beyond it.
+            bbox = grown(bounds, ftia.REACH_M)
+        else:
+            bbox = aid_bounds if name in ftia.NEEDS['ftia-aids'] else bounds
         layers[name] = ftia_layer(name, bbox)
         print(f'{len(layers[name]):7d}  FTIA {ftia.LAYERS[name][0]}', flush=True)
     squares = set(chart_squares(region))
+    aid_squares = set(squares_over(aid_bounds))
     by_file = {}
     for objl, layer, found in ftia.objects(layers, wanted):
-        for west, south in squares_meeting(found['geometry'], squares):
+        for west, south in squares_meeting(found['geometry'], aid_squares if layer == 'ftia-aids' else squares):
             geometry = cut_to_square(found['geometry'], west, south)
             if geometry is None:
                 continue

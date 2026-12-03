@@ -333,3 +333,23 @@ def test_halves_round_up_as_signalk_underkeel_rounds_them():
     # Python's round() takes 0.25 to 0.2 and 3.125 to 3.12; JavaScript's Math.round up.
     assert ftia.half_up(0.25, 1) == 0.3
     assert ftia.tidy(3.125) == 3.13
+
+
+def test_aids_are_kept_as_far_out_as_openseamap_marks_give_way_to_them(monkeypatch, tmp_path):
+    region = {'bbox': [22.1, 60.1, 22.9, 60.9], 'sources': ['ftia-aids', 'openseamap']}
+    east = sources.fetch_bounds(region)[2]
+    # An FTIA buoy about 550 m past the region's units, within the mile an OSM aid gives way over.
+    beyond = aid(1, 'Viitta', 'KELLUVA', 1)
+    beyond['geometry'] = {'type': 'MultiPoint', 'coordinates': [[east + 0.01, 60.5]]}
+    asked = {}
+
+    def ftia_layer(name, bbox=None):
+        asked[name] = bbox
+        return [beyond] if name == 'aids' else []
+
+    monkeypatch.setattr(sources, 'ftia_layer', ftia_layer)
+    sources.fetch_chart(region, str(tmp_path))
+    assert asked['aids'] == sources.wfs_bounds(region)
+    assert asked['aids'][2] > east
+    names = sorted(os.listdir(tmp_path / 'chart'))
+    assert names == [chart.file_name(1, 'BOYLAT', f'ftia-aids{chart.square_name(math.floor(east + 0.01), 60)}')]
