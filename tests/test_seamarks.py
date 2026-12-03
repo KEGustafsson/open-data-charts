@@ -361,3 +361,43 @@ def test_seamark_tags_win_over_the_plain_tags():
     assert seamarks.as_seamark(cable)['seamark:cable_submarine:category'] == 'transmission'
     turbine = {'generator:source': 'wind', 'seamark:landmark:category': 'chimney'}
     assert seamarks.as_seamark(turbine)['seamark:landmark:category'] == 'chimney'
+
+
+def test_bridges_and_overhead_cables_keep_their_clearances():
+    bridge = {
+        'seamark:type': 'bridge',
+        'seamark:name': 'Swing bridge',
+        'seamark:bridge:category': 'swing',
+        'seamark:bridge:clearance_height_closed': '3.2',
+        'seamark:bridge:clearance_height_open': '25',
+        'seamark:bridge:clearance_width': '12',
+    }
+    cable = {
+        'seamark:type': 'cable_overhead',
+        'seamark:cable_overhead:category': 'power',
+        'seamark:cable_overhead:vertical_clearance': '22',
+        'seamark:cable_overhead:vertical_clearance_safe': '18.5',
+    }
+    span = ogr.CreateGeometryFromWkt('LINESTRING (0.2 0.5, 0.3 0.5)')
+    layers = seamarks.seamark_layers([(bridge, span), (cable, span.Clone())], BBOX, 'OSM')
+    [(_, swing, _)] = layers['BRIDGE']
+    assert swing == {
+        'OBJNAM': 'Swing bridge',
+        'CATBRG': '3',
+        'VERCCL': 3.2,
+        'VERCOP': 25,
+        'HORCLR': 12,
+        'INFORM': 'OSM',
+    }
+    [(_, power, _)] = layers['CBLOHD']
+    assert power == {'CATCBL': '1', 'VERCLR': 22, 'VERCSA': 18.5, 'INFORM': 'OSM'}
+
+
+def test_an_osm_bridge_gives_way_to_a_charted_one_where_both_chart_it():
+    span = ogr.CreateGeometryFromWkt('LINESTRING (0.2 0.5, 0.3 0.5)')
+    charted = ogr.CreateGeometryFromWkt('LINESTRING (0.25 0.499, 0.25 0.501)')
+    elsewhere = seamarks.outlined_in({'BRIDGE': [(charted, {'VERCLR': 16}, 'ftia-bridge.1')]})
+    tags = {'seamark:type': 'bridge', 'seamark:bridge:clearance_height': '15'}
+    [(kept, _, _)] = seamarks.seamark_layers([(tags, span)], BBOX, 'OSM', outlined_elsewhere=elsewhere)['BRIDGE']
+    # What is left lies more than SAME_OUTLINE_DEG from the charted bridge.
+    assert kept.Distance(charted) >= seamarks.SAME_OUTLINE_DEG - 1e-9

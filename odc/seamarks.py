@@ -7,7 +7,8 @@ values. Lights, topmarks, fog signals, daymarks and radar transponders on
 an object are their own S-57 objects at its position, as in an ENC.
 Traffic separation schemes, restricted and military areas, wind farms,
 cables, pipelines, fishing gear and marine farms keep their outline: on open water they are what a
-passage must keep clear of. Cables and pipelines in the water and wind
+passage must keep clear of. Bridges and overhead cables and pipelines keep
+theirs with their clearances, what a masted boat must pass under. Cables and pipelines in the water and wind
 turbines off the land that carry no seamark tags are charted too.
 """
 
@@ -315,6 +316,32 @@ CATPRA = {
 CATCBL = {'power': 1, 'transmission': 3, 'telephone': 4, 'telegraph': 5, 'mooring': 6}
 CATPIP = {'outfall': 2, 'intake': 3, 'sewer': 4, 'bubbler': 5, 'supply': 6}
 CATFIF = {'stake': 1, 'trap': 2, 'weir': 3, 'tunny': 4}
+CATBRG = {
+    'fixed': 1,
+    'opening': 2,
+    'swing': 3,
+    'lifting': 4,
+    'bascule': 5,
+    'pontoon': 6,
+    'draw': 7,
+    'transporter': 8,
+    'footbridge': 9,
+    'viaduct': 10,
+    'aqueduct': 11,
+    'suspension': 12,
+}
+# What passes overhead keeps its clearances, the one thing a masted boat
+# needs of it: (S-57 attribute, OpenSeaMap key) per class.
+CLEARANCES = {
+    'BRIDGE': (
+        ('VERCLR', 'clearance_height'),
+        ('VERCCL', 'clearance_height_closed'),
+        ('VERCOP', 'clearance_height_open'),
+        ('HORCLR', 'clearance_width'),
+    ),
+    'CBLOHD': (('VERCLR', 'vertical_clearance'), ('VERCSA', 'vertical_clearance_safe')),
+    'PIPOHD': (('VERCLR', 'vertical_clearance'),),
+}
 CATMFA = {'crustaceans': 1, 'oysters_mussels': 2, 'fish': 3, 'seaweed': 4}
 CATACH = {
     'unrestricted': 1,
@@ -348,6 +375,9 @@ OUTLINED = {
     'dumping_ground': ('DMPGRD', 'point area', None),
     'fishing_facility': ('FSHFAC', 'point line area', ('CATFIF', CATFIF)),
     'marine_farm': ('MARCUL', 'point line area', ('CATMFA', CATMFA)),
+    'bridge': ('BRIDGE', 'point line area', ('CATBRG', CATBRG)),
+    'cable_overhead': ('CBLOHD', 'line', ('CATCBL', CATCBL)),
+    'pipeline_overhead': ('PIPOHD', 'line', ('CATPIP', CATPIP)),
 }
 OUTLINED_CLASSES = {objl for objl, _, _ in OUTLINED.values()}
 DIMENSION = {'point': 0, 'line': 1, 'area': 2}
@@ -460,6 +490,8 @@ def outlined_object(kind, tags):
         put(attrs, 'RESTRN', enum_list(keys.get('restriction'), RESTRN))
     if objl == 'TSSLPT':
         put(attrs, 'ORIENT', number(keys.get('orientation')))
+    for attribute, key in CLEARANCES.get(objl, ()):
+        put(attrs, attribute, number(keys.get(key)))
     return objl, attrs
 
 

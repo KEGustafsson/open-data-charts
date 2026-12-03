@@ -155,7 +155,8 @@ water in Saint-Pierre and Miquelon's units is charted from Shom's data only.
 Outside Shom's waters and New Zealand, buoys,
 beacons, lights and other aids to navigation come from OpenStreetMap's
 seamark tags (the OpenSeaMap scheme), which volunteers keep and which can
-lag behind changes at sea. New Zealand is charted from LINZ's chart data
+lag behind changes at sea; bridges and overhead cables and pipelines tagged
+there come with the clearances the tags state, where no chart has them. New Zealand is charted from LINZ's chart data
 (the New Zealand Hydrographic Authority's Hydro layers, as of April 2023):
 its depth areas, contours, soundings, aids, hazards and areas come from the
 charts themselves, each chart scale from its own zoom, with land and
