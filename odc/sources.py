@@ -33,7 +33,8 @@
                                   (DRGARE, TWRTPT), navigation and leading lines (RECTRC, NAVLNE),
                                   restriction areas (RESARE), bridges and locks (BRIDGE, LOKBSN)
                                   and aids to navigation (odc.ftia), one file per class, layer and
-                                  square, if asked for
+                                  square, and Traficom's routeing measures (TSSLPT, DWRTPT, …) for
+                                  `traficom-routeing`, if asked for
   dataset-dates.json              when datasets whose attribution names that date were obtained
   his.geojsonseq                  the Estonian Transport Administration's rocks, wrecks and
                                   obstructions as S-57 points (odc.vta_his), if asked for
@@ -114,6 +115,21 @@ LINZ_KEY_ENV = 'LINZ_API_KEY'
 # Traficom's chart depths of Finnish waters, sea and lakes, used with
 # Traficom's permission (attribution in the region files).
 CHART_SOURCES = {'linz-hydro', 'traficom-depths', 'ftia-fairways'}
+# Traficom's routeing measures, on the same restricted service as its
+# depths, whose licence there counts route planning as navigation. No
+# region lists `traficom-routeing` until Traficom confirms they may be
+# published as the depths are (LICENSE-DATA.md); the layers named with
+# Traficom's misspelling `Seaparation` repeat these.
+TRAFICOM_ROUTEING_LAYERS = (
+    ('TrafficSeparationSchemeLanePart_A', 'TSSLPT'),
+    ('TrafficSeparationZone_A', 'TSEZNE'),
+    ('TrafficSeparationLine_L', 'TSELNE'),
+    ('TrafficSeparationSchemeBoundary_L', 'TSSBND'),
+    ('PrecautionaryArea_A', 'PRCARE'),
+    ('DeepWaterRoutePart_A', 'DWRTPT'),
+    ('TwoWayRoutePart_A', 'TWRTPT'),
+)
+TRAFICOM_ROUTEING_ATTRIBUTES = {'ORIENT': float, 'TRAFIC': int, 'CATTSS': int, 'DRVAL1': float, 'DRVAL2': float}
 TRAFICOM_WFS = 'https://julkinen.traficom.fi/inspirepalvelu/rajoitettu/wfs'
 TRAFICOM_LAYERS = (
     ('DepthArea_A', 'DEPARE'),
@@ -766,10 +782,12 @@ def wfs_square(url, type_name, sort_by, page_size, west, south, to_feature):
             return features
 
 
-def traficom_square(layer, west, south):
+def traficom_square(layer, west, south, attributes=None):
+    attributes = attributes or TRAFICOM_ATTRIBUTES
+
     def to_feature(feature, geometry):
         props = feature.get('properties') or {}
-        kept = {k.lower(): cast(props[k]) for k, cast in TRAFICOM_ATTRIBUTES.items() if props.get(k) not in (None, '')}
+        kept = {k.lower(): cast(props[k]) for k, cast in attributes.items() if props.get(k) not in (None, '')}
         if props.get('DEPTH') is not None:
             kept['depth'] = float(props['DEPTH'])
         identifier = props.get('IDENTIFIER', feature.get('id'))
@@ -860,6 +878,14 @@ def fetch_traficom(region, target):
         total = save_chart_squares(
             target, objl, f'traficom-{layer}', squares, functools.partial(traficom_square, layer)
         )
+        print(f'{total:7d}  {objl} (Traficom {layer})', flush=True)
+
+
+def fetch_traficom_routeing(region, target):
+    squares = chart_squares(region)
+    for layer, objl in TRAFICOM_ROUTEING_LAYERS:
+        fetch = functools.partial(traficom_square, layer, attributes=TRAFICOM_ROUTEING_ATTRIBUTES)
+        total = save_chart_squares(target, objl, f'traficom-{layer}', squares, fetch)
         print(f'{total:7d}  {objl} (Traficom {layer})', flush=True)
 
 
@@ -966,6 +992,8 @@ def fetch_chart(region, out):
         os.remove(stale)
     if 'traficom-depths' in region.get('sources', []):
         fetch_traficom(region, target)
+    if 'traficom-routeing' in region.get('sources', []):
+        fetch_traficom_routeing(region, target)
     if 'ftia-fairways' in region.get('sources', []):
         fetch_ftia_fairways(region, target)
     fetch_ftia(region, target)

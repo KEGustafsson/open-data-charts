@@ -269,6 +269,13 @@ requirements set for official nautical charts". This project publishes the
 charts derived from them under the ODbL with that attribution. Used for the
 depths of the regions that list `traficom-depths`.
 
+The same service holds Traficom's routeing measures (traffic separation
+schemes, deep-water and two-way routes, precautionary areas), which
+`traficom-routeing` would chart. Its licence text counts route planning as
+a navigational purpose, and the confirmation above names the depths only,
+so no region lists that source until Traficom confirms the routeing
+measures may be published the same way.
+
 ## Finnish Transport Infrastructure Agency (Finland)
 
 The Finnish Transport Infrastructure Agency's (Väylävirasto) fairway areas
