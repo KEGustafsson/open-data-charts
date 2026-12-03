@@ -429,10 +429,16 @@ def test_clearances_are_read_in_metres_and_a_unit_not_read_is_left_out():
     assert seamarks.metres('12') == 12
     assert seamarks.metres('12.5 m') == 12.5
     assert seamarks.metres('12,5') == 12.5
-    # Feet, and feet and inches, as OSM writes them.
+    # A length in metres stands as tagged, to its last decimal.
+    assert seamarks.metres('3.456') == 3.456
+    assert seamarks.metres('3.456 m') == 3.456
+    # Feet, and feet and inches, as OSM writes them, cut to the centimetre below: 60 ft is 18.288 m.
     assert seamarks.metres('40 ft') == 12.19
+    assert seamarks.metres("60'") == 18.28
     assert seamarks.metres('12\'5"') == 3.78
     assert seamarks.metres('250 cm') == 2.5
+    assert seamarks.metres('115 cm') == 1.15
+    assert seamarks.metres('0.0035 km') == 3.5
     # Read as metres these would show more clearance than there is: left unstated instead.
     assert seamarks.metres('12 yd') is None
     assert seamarks.metres('5 in') is None
@@ -448,7 +454,7 @@ def test_overhead_cables_take_the_documented_keys_and_may_be_mapped_on_a_node():
     layers = seamarks.seamark_layers([(tags, node(0.5, 0.5))], BBOX, 'OSM')
     [(geom, attrs, _)] = layers['CBLOHD']
     assert geom.GetDimension() == 0
-    assert attrs == {'VERCLR': 18.29, 'VERCSA': 15, 'INFORM': 'OSM'}
+    assert attrs == {'VERCLR': 18.28, 'VERCSA': 15, 'INFORM': 'OSM'}
     drawbridge = {'seamark:type': 'bridge', 'seamark:bridge:category': 'drawbridge'}
     [(_, bridge, _)] = seamarks.seamark_layers([(drawbridge, node(0.4, 0.4))], BBOX, 'OSM')['BRIDGE']
     assert bridge['CATBRG'] == '7'

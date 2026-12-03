@@ -449,18 +449,25 @@ def number(value):
 def metres(value):
     """A length tag in metres: a bare number, or one in m, cm, km, feet, or
     feet and inches (12'5"); None for any other form, so a clearance in a
-    unit not read is left unstated rather than read as metres."""
+    unit not read is left unstated rather than read as metres. A length in
+    metres stands as tagged; one in another unit is cut to the centimetre
+    below it, so a clearance is never stated higher than tagged."""
     match = LENGTH.match((value or '').replace(',', '.'))
     if not match:
         return None
     n = float(match['n'])
-    if match['unit'] in ('ft', "'"):
+    unit = match['unit'] or 'm'
+    if unit in ('ft', "'"):
         n = n * FOOT_M + float(match['inches'] or 0) * INCH_M
     elif match['inches']:
         return None
+    elif unit != 'm':
+        n *= UNIT_M[unit]
     else:
-        n *= UNIT_M[match['unit'] or 'm']
-    return int(n) if n.is_integer() else round(n, 2)
+        return int(n) if n.is_integer() else n
+    # The tolerance keeps a product such as 1.15 * 100 = 114.99999999999999 on its centimetre.
+    n = math.floor(n * 100 + 1e-6) / 100
+    return int(n) if n.is_integer() else n
 
 
 def enum_list(value, table):

@@ -156,8 +156,9 @@ Outside Shom's waters and New Zealand, buoys,
 beacons, lights and other aids to navigation come from OpenStreetMap's
 seamark tags (the OpenSeaMap scheme), which volunteers keep and which can
 lag behind changes at sea; bridges and overhead cables and pipelines tagged
-there come with the clearances the tags state, in metres (a value in a
-unit not read is left out), where no chart has them; an overhead cable
+there come with the clearances the tags state, in metres (a value in feet
+or another unit cut to the centimetre below, one in a unit not read left
+out), where no chart has them; an overhead cable
 mapped on a node at the crossing is charted as a point. New Zealand is charted from LINZ's chart data
 (the New Zealand Hydrographic Authority's Hydro layers, as of April 2023):
 its depth areas, contours, soundings, aids, hazards and areas come from the
