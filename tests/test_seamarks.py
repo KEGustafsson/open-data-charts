@@ -423,3 +423,32 @@ def test_an_osm_bridge_gives_way_to_a_charted_one_where_both_chart_it():
     [(kept, _, _)] = seamarks.seamark_layers([(tags, span)], BBOX, 'OSM', outlined_elsewhere=elsewhere)['BRIDGE']
     # What is left lies more than SAME_OUTLINE_DEG from the charted bridge.
     assert kept.Distance(charted) >= seamarks.SAME_OUTLINE_DEG - 1e-9
+
+
+def test_clearances_are_read_in_metres_and_a_unit_not_read_is_left_out():
+    assert seamarks.metres('12') == 12
+    assert seamarks.metres('12.5 m') == 12.5
+    assert seamarks.metres('12,5') == 12.5
+    # Feet, and feet and inches, as OSM writes them.
+    assert seamarks.metres('40 ft') == 12.19
+    assert seamarks.metres('12\'5"') == 3.78
+    assert seamarks.metres('250 cm') == 2.5
+    # Read as metres these would show more clearance than there is: left unstated instead.
+    assert seamarks.metres('12 yd') is None
+    assert seamarks.metres('5 in') is None
+    assert seamarks.metres('12;14') is None
+
+
+def test_overhead_cables_take_the_documented_keys_and_may_be_mapped_on_a_node():
+    tags = {
+        'seamark:type': 'cable_overhead',
+        'seamark:cable_overhead:clearance_height': "60'",
+        'seamark:cable_overhead:clearance_height_safe': '15',
+    }
+    layers = seamarks.seamark_layers([(tags, node(0.5, 0.5))], BBOX, 'OSM')
+    [(geom, attrs, _)] = layers['CBLOHD']
+    assert geom.GetDimension() == 0
+    assert attrs == {'VERCLR': 18.29, 'VERCSA': 15, 'INFORM': 'OSM'}
+    drawbridge = {'seamark:type': 'bridge', 'seamark:bridge:category': 'drawbridge'}
+    [(_, bridge, _)] = seamarks.seamark_layers([(drawbridge, node(0.4, 0.4))], BBOX, 'OSM')['BRIDGE']
+    assert bridge['CATBRG'] == '7'

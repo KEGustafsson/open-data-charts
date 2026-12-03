@@ -324,6 +324,7 @@ CATBRG = {
     'bascule': 5,
     'pontoon': 6,
     'draw': 7,
+    'drawbridge': 7,
     'transporter': 8,
     'footbridge': 9,
     'viaduct': 10,
@@ -331,17 +332,27 @@ CATBRG = {
     'suspension': 12,
 }
 # What passes overhead keeps its clearances, the one thing a masted boat
-# needs of it: (S-57 attribute, OpenSeaMap key) per class.
+# needs of it: (S-57 attribute, the OpenSeaMap keys it is read from, the
+# documented first) per class.
 CLEARANCES = {
     'BRIDGE': (
-        ('VERCLR', 'clearance_height'),
-        ('VERCCL', 'clearance_height_closed'),
-        ('VERCOP', 'clearance_height_open'),
-        ('HORCLR', 'clearance_width'),
+        ('VERCLR', ('clearance_height',)),
+        ('VERCCL', ('clearance_height_closed',)),
+        ('VERCOP', ('clearance_height_open',)),
+        ('HORCLR', ('clearance_width',)),
     ),
-    'CBLOHD': (('VERCLR', 'vertical_clearance'), ('VERCSA', 'vertical_clearance_safe')),
-    'PIPOHD': (('VERCLR', 'vertical_clearance'),),
+    'CBLOHD': (
+        ('VERCLR', ('clearance_height', 'vertical_clearance')),
+        ('VERCSA', ('clearance_height_safe', 'vertical_clearance_safe')),
+    ),
+    'PIPOHD': (('VERCLR', ('clearance_height', 'vertical_clearance')),),
 }
+FOOT_M = 0.3048
+INCH_M = 0.0254
+UNIT_M = {'m': 1, 'cm': 0.01, 'km': 1000}
+LENGTH = re.compile(
+    r'^\s*(?P<n>\d+(?:\.\d+)?)\s*(?P<unit>m|cm|km|ft|\')?\s*(?:(?P<inches>\d+(?:\.\d+)?)\s*(?:"|in))?\s*$'
+)
 CATMFA = {'crustaceans': 1, 'oysters_mussels': 2, 'fish': 3, 'seaweed': 4}
 CATACH = {
     'unrestricted': 1,
@@ -376,8 +387,10 @@ OUTLINED = {
     'fishing_facility': ('FSHFAC', 'point line area', ('CATFIF', CATFIF)),
     'marine_farm': ('MARCUL', 'point line area', ('CATMFA', CATMFA)),
     'bridge': ('BRIDGE', 'point line area', ('CATBRG', CATBRG)),
-    'cable_overhead': ('CBLOHD', 'line', ('CATCBL', CATCBL)),
-    'pipeline_overhead': ('PIPOHD', 'line', ('CATPIP', CATPIP)),
+    # OpenSeaMap maps an overhead cable on a node at the crossing as often as
+    # along its span: either is charted, the node as a point.
+    'cable_overhead': ('CBLOHD', 'point line', ('CATCBL', CATCBL)),
+    'pipeline_overhead': ('PIPOHD', 'point line', ('CATPIP', CATPIP)),
 }
 OUTLINED_CLASSES = {objl for objl, _, _ in OUTLINED.values()}
 DIMENSION = {'point': 0, 'line': 1, 'area': 2}
@@ -431,6 +444,23 @@ def number(value):
         return None
     n = float(match.group())
     return int(n) if n.is_integer() else n
+
+
+def metres(value):
+    """A length tag in metres: a bare number, or one in m, cm, km, feet, or
+    feet and inches (12'5"); None for any other form, so a clearance in a
+    unit not read is left unstated rather than read as metres."""
+    match = LENGTH.match((value or '').replace(',', '.'))
+    if not match:
+        return None
+    n = float(match['n'])
+    if match['unit'] in ('ft', "'"):
+        n = n * FOOT_M + float(match['inches'] or 0) * INCH_M
+    elif match['inches']:
+        return None
+    else:
+        n *= UNIT_M[match['unit'] or 'm']
+    return int(n) if n.is_integer() else round(n, 2)
 
 
 def enum_list(value, table):
@@ -490,8 +520,8 @@ def outlined_object(kind, tags):
         put(attrs, 'RESTRN', enum_list(keys.get('restriction'), RESTRN))
     if objl == 'TSSLPT':
         put(attrs, 'ORIENT', number(keys.get('orientation')))
-    for attribute, key in CLEARANCES.get(objl, ()):
-        put(attrs, attribute, number(keys.get(key)))
+    for attribute, names in CLEARANCES.get(objl, ()):
+        put(attrs, attribute, next((metres(keys[k]) for k in names if keys.get(k)), None))
     return objl, attrs
 
 
